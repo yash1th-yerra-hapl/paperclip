@@ -44,6 +44,20 @@ export const CreatedWaitingForTest: Story = { args: { trigger: pending, secret: 
 export const CreatedForGitHub: Story = {
   args: { trigger: { ...pending, signingMode: "github_hmac" }, secret: DEMO_WEBHOOK_KEY },
 };
+/** Linear generates its own signing secret, so setup asks for it instead of showing a Paperclip key. */
+export const CreatedForLinear: Story = {
+  args: {
+    trigger: { ...pending, signingMode: "linear_hmac" },
+    awaitingSigningSecret: true,
+    onSaveSigningSecret: async () => true,
+  },
+};
+export const LinearSecretSaved: Story = {
+  args: {
+    trigger: webhookTrigger({ signingMode: "linear_hmac", label: "Ticket intake" }),
+    onSaveSigningSecret: async () => true,
+  },
+};
 export const TestReceived: Story = {
   args: {
     trigger: { ...pending, lastWebhookDelivery: { status: "received", receivedAt, test: true } },

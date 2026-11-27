@@ -68,6 +68,8 @@ export function useRoutineWebhookDialog({
   /** A restored webhook's URL, shown with its new key until the refreshed routine lists it. */
   const [restored, setRestored] = useState<PendingWebhookKey | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
+  /** A Linear webhook created in this dialog still needs the signing secret Linear generated. */
+  const [awaitingSigningSecret, setAwaitingSigningSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const queue = useRef<PendingWebhookKey[]>([]);
@@ -107,6 +109,7 @@ export function useRoutineWebhookDialog({
     setCreated(null);
     setRestored(null);
     setSecret(key);
+    setAwaitingSigningSecret(false);
     setError(null);
     setOpen(true);
   }, []);
@@ -157,6 +160,7 @@ export function useRoutineWebhookDialog({
     },
     trigger,
     secret,
+    awaitingSigningSecret,
     busy,
     error,
     testing,
@@ -164,12 +168,14 @@ export function useRoutineWebhookDialog({
       void run(async () => {
         const response = await routinesApi.createTrigger(routineId, {
           kind: "webhook",
-          signingMode: sender === "github" ? "github_hmac" : "app_webhook",
+          signingMode: sender === "github" ? "github_hmac" : sender === "linear" ? "linear_hmac" : "app_webhook",
           setupPending: true,
         });
         setCreated({ ...response.trigger, webhookUrl: response.secretMaterial?.webhookUrl ?? response.trigger.webhookUrl });
         setTriggerId(response.trigger.id);
-        setSecret(response.secretMaterial?.webhookSecret ?? null);
+        // Linear creates its own signing secret; the generated placeholder is never shown.
+        setSecret(sender === "linear" ? null : response.secretMaterial?.webhookSecret ?? null);
+        setAwaitingSigningSecret(sender === "linear");
       }, "create the webhook");
     },
     onReplaceKey: () => {
@@ -178,6 +184,16 @@ export function useRoutineWebhookDialog({
         const response = await routinesApi.rotateTriggerSecret(trigger.id);
         setSecret(response.secretMaterial.webhookSecret);
       }, "replace the key");
+    },
+    onSaveSigningSecret: async (webhookSecret: string) => {
+      if (!trigger) return false;
+      const current = trigger;
+      const savedSecret = await run(
+        () => routinesApi.rotateTriggerSecret(current.id, { webhookSecret }).then(() => undefined),
+        "save the signing secret",
+      );
+      if (savedSecret) setAwaitingSigningSecret(false);
+      return savedSecret;
     },
     onSetPaused: (paused) => {
       if (!trigger) return;

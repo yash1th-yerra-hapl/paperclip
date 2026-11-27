@@ -756,7 +756,7 @@ export function routineRoutes(
         agentId: req.actor.type === "agent" ? req.actor.agentId : null,
         userId: req.actor.type === "board" ? req.actor.userId ?? "board" : null,
         runId: req.actor.runId ?? null,
-      });
+      }, { webhookSecret: req.body.webhookSecret });
       const actor = getActorInfo(req);
       await logActivity(db, {
         companyId: routine.companyId,
@@ -768,7 +768,7 @@ export function routineRoutes(
         action: "routine.trigger_secret_rotated",
         entityType: "routine_trigger",
         entityId: trigger.id,
-        details: { routineId: routine.id },
+        details: { routineId: routine.id, secretSource: req.body.webhookSecret ? "provided" : "generated" },
       });
       await logRoutineRevisionCreated(req, {
         companyId: routine.companyId,
@@ -831,6 +831,7 @@ export function routineRoutes(
       signatureHeader: req.header("x-paperclip-signature"),
       hubSignatureHeader: req.header("x-hub-signature-256"),
       firefliesSignatureHeader: req.header("x-hub-signature"),
+      linearSignatureHeader: req.header("linear-signature"),
       timestampHeader: req.header("x-paperclip-timestamp"),
       idempotencyKey: req.header("idempotency-key") ?? req.header("x-github-delivery"),
       rawBody: (req as { rawBody?: Buffer }).rawBody ?? null,

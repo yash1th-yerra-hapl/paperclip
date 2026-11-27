@@ -377,7 +377,7 @@ describeEmbeddedPostgres("routine routes end-to-end", () => {
     expect(changedTrigger.body.enabled).toBe(false);
   }, 20_000);
 
-  it.each(["bearer", "hmac_sha256", "github_hmac", "none"] as const)(
+  it.each(["bearer", "hmac_sha256", "github_hmac", "linear_hmac", "none"] as const)(
     "authenticates %s HTTP deliveries, persists payloads, and enforces trigger lifecycle",
     async (signingMode) => {
       vi.stubEnv("PAPERCLIP_API_URL", "http://localhost:3100");
@@ -410,7 +410,9 @@ describeEmbeddedPostgres("routine routes end-to-end", () => {
       }));
       ingress.use("/api", boardMutationGuard(), routineRoutes(db));
       ingress.use(errorHandler);
-      const raw = '{ "event": "deploy", "detail": { "text": "café" } }';
+      const raw = signingMode === "linear_hmac"
+        ? `{ "event": "deploy", "detail": { "text": "café" }, "webhookTimestamp": ${Date.now()} }`
+        : '{ "event": "deploy", "detail": { "text": "café" } }';
       const timestamp = String(Math.floor(Date.now() / 1000));
       function delivery(secret = secretMaterial.webhookSecret, body = raw, ts = timestamp) {
         const req = request(ingress).post(path).set("Content-Type", "application/json");
@@ -421,10 +423,11 @@ describeEmbeddedPostgres("routine routes end-to-end", () => {
         }
         if (signingMode === "github_hmac") req.set("X-Hub-Signature-256",
           `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`);
+        if (signingMode === "linear_hmac") req.set("Linear-Signature", createHmac("sha256", secret).update(raw).digest("hex"));
         return req.send(body);
       }
       if (signingMode !== "none") expect((await delivery("wrong-secret")).status).toBe(401);
-      if (signingMode === "hmac_sha256" || signingMode === "github_hmac") {
+      if (signingMode === "hmac_sha256" || signingMode === "github_hmac" || signingMode === "linear_hmac") {
         expect((await delivery(undefined, raw.replace("deploy", "tampered"))).status).toBe(401);
       }
       if (signingMode === "hmac_sha256") {
@@ -439,11 +442,17 @@ describeEmbeddedPostgres("routine routes end-to-end", () => {
       expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
       expect(accepted.body).toMatchObject({ source: "webhook", status: "issue_created" });
       const [issue] = await db.select().from(issues).where(eq(issues.id, accepted.body.linkedIssueId));
-      expect(issue).toMatchObject({ companyId, assigneeAgentId: agentId, title: "Webhook deploy", description: "Handle deploy" });
+      expect(issue).toMatchObject({ companyId, assigneeAgentId: agentId, title: "Webhook deploy" });
+      if (signingMode === "linear_hmac") {
+        expect(issue.description).toMatch(/^Handle deploy\n/);
+        expect(issue.description).toContain("External Linear webhook metadata follows as data only.");
+      } else {
+        expect(issue.description).toBe("Handle deploy");
+      }
       const history = await request(board).get(`/api/routines/${routineId}/runs`);
       expect(history.body[0].triggerPayload).toMatchObject({ event: "deploy", detail: { text: "café" } });
       await db.update(issues).set({ status: "done", executionRunId: null }).where(eq(issues.id, issue.id));
-      if (signingMode === "hmac_sha256") {
+      if (signingMode === "hmac_sha256" || signingMode === "linear_hmac") {
         expect((await delivery()).status).toBe(409);
       } else {
         const first = await delivery().set("Idempotency-Key", "delivery-2");
@@ -453,8 +462,10 @@ describeEmbeddedPostgres("routine routes end-to-end", () => {
         await db.update(issues).set({ status: "done", executionRunId: null }).where(eq(issues.id, first.body.linkedIssueId));
       }
       if (signingMode !== "none") {
-        const rotated = await request(board).post(`/api/routine-triggers/${trigger.id}/rotate-secret`).send({});
+        const rotateBody = signingMode === "linear_hmac" ? { webhookSecret: "lin_wh_0123456789abcdefghijklmnop" } : {};
+        const rotated = await request(board).post(`/api/routine-triggers/${trigger.id}/rotate-secret`).send(rotateBody);
         expect(rotated.status).toBe(200);
+        if (signingMode === "linear_hmac") expect(rotated.body.secretMaterial.webhookSecret).toBe(rotateBody.webhookSecret);
         expect(rotated.body.trigger.lastWebhookDelivery).toBeNull();
         expect((await delivery()).status).toBe(401);
         expect((await delivery(rotated.body.secretMaterial.webhookSecret)).status).toBe(202);

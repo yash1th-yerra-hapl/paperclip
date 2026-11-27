@@ -81,7 +81,9 @@ export function describeScheduleTrigger(trigger: Pick<RoutineTrigger, "cronExpre
 }
 
 export function webhookTitle(trigger: Pick<RoutineTrigger, "signingMode" | "label">): string {
-  const kind = trigger.signingMode === "github_hmac" ? "GitHub webhook" : "Webhook";
+  const kind = trigger.signingMode === "github_hmac"
+    ? "GitHub webhook"
+    : trigger.signingMode === "linear_hmac" ? "Linear webhook" : "Webhook";
   return trigger.label ? `${kind} · ${trigger.label}` : kind;
 }
 

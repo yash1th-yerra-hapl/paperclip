@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import type { RoutineTrigger } from "@paperclipai/shared";
-import { AlertCircle, Check, CheckCircle2, GitBranch, Globe, PauseCircle, Radio } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, GitBranch, Globe, ListChecks, PauseCircle, Radio } from "lucide-react";
 import { webhookAgentInstructions, webhookInstructionSigningMode } from "@/components/routine-triggers/webhook-instructions";
 import { AgentInstructions, CopyField } from "@/components/routine-triggers/WebhookFields";
 import { WebhookUrlWarning } from "@/components/routine-triggers/WebhookUrlWarning";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { WEBHOOK_STATUS_COPY, webhookStatusKey, webhookTitle, type WebhookStatusKey } from "./routine-summary";
 
-export type WebhookSender = "custom" | "github";
+export type WebhookSender = "custom" | "github" | "linear";
 
 export type RoutineWebhookDialogProps = {
   open: boolean;
@@ -21,10 +23,14 @@ export type RoutineWebhookDialogProps = {
   trigger: RoutineTrigger | null;
   /** The key, available only right after the webhook is created or its key is replaced. */
   secret?: string | null;
+  /** A Linear webhook created in this dialog whose Linear signing secret has not been saved yet. */
+  awaitingSigningSecret?: boolean;
   busy?: boolean;
   error?: string | null;
   onCreate: (sender: WebhookSender) => void;
   onReplaceKey: () => void;
+  /** Saves a signing secret the sending app generated (Linear). Resolves true when saved. */
+  onSaveSigningSecret?: (secret: string) => Promise<boolean>;
   onSetPaused: (paused: boolean) => void;
   onRemove: () => void;
   /** A finished webhook put back into test mode: events are checked but never start the routine. */
@@ -37,6 +43,7 @@ export type RoutineWebhookDialogProps = {
 const SENDERS = [
   { sender: "custom", label: "Another app or script", Icon: Globe },
   { sender: "github", label: "GitHub", Icon: GitBranch },
+  { sender: "linear", label: "Linear", Icon: ListChecks },
 ] as const;
 
 const STATUS_LOOK: Record<WebhookStatusKey, { icon: typeof Radio; tone: string }> = {
@@ -59,10 +66,12 @@ export function RoutineWebhookDialog({
   routineActive = true,
   trigger,
   secret = null,
+  awaitingSigningSecret = false,
   busy = false,
   error = null,
   onCreate,
   onReplaceKey,
+  onSaveSigningSecret,
   onSetPaused,
   onRemove,
   testing = false,
@@ -75,6 +84,7 @@ export function RoutineWebhookDialog({
   }, [open, trigger]);
 
   const github = trigger?.signingMode === "github_hmac";
+  const linear = trigger?.signingMode === "linear_hmac";
   const bearer = trigger?.signingMode === "bearer";
   const inTest = testing && Boolean(trigger?.setupPending);
   const statusKey = trigger ? webhookStatusKey(trigger, { routineActive, testing: inTest }) : null;
@@ -92,7 +102,7 @@ export function RoutineWebhookDialog({
           <DialogTitle>{trigger ? webhookTitle(trigger) : "Add webhook"}</DialogTitle>
           <DialogDescription>
             {trigger
-              ? `Starts “${routineTitle}” when ${github ? "GitHub" : "another app"} sends an event.`
+              ? `Starts “${routineTitle}” when ${github ? "GitHub" : linear ? "Linear" : "another app"} sends an event.`
               : "Start this routine when something happens in another app."}
           </DialogDescription>
         </DialogHeader>
@@ -143,7 +153,14 @@ export function RoutineWebhookDialog({
                   X-Paperclip-Signature: sha256=&lt;signature&gt;.
                 </p>
               ) : null}
-              {trigger.signingMode === "none" ? (
+              {linear ? (
+                <LinearSigningSecret
+                  key={trigger.id}
+                  awaiting={awaitingSigningSecret}
+                  busy={busy}
+                  onSave={onSaveSigningSecret}
+                />
+              ) : trigger.signingMode === "none" ? (
                 <p className="text-sm text-muted-foreground">This webhook has no key. Its URL is the shared secret, so keep it private.</p>
               ) : secret ? (
                 <CopyField
@@ -158,10 +175,10 @@ export function RoutineWebhookDialog({
                 </div>
               )}
               {/* Instructions follow the signing mode; with no known mode (a restored webhook before its refresh) none are shown. */}
-              {trigger.signingMode && (secret || trigger.signingMode === "none") ? (
+              {trigger.signingMode && (secret || linear || trigger.signingMode === "none") ? (
                 <AgentInstructions
                   value={webhookAgentInstructions(
-                    github ? "github" : "custom",
+                    github ? "github" : linear ? "linear" : "custom",
                     routineTitle,
                     url,
                     secret ?? "",
@@ -204,5 +221,65 @@ export function RoutineWebhookDialog({
         </footer>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Linear generates the webhook signing secret, so the person pastes it here
+ * instead of copying a Paperclip key. The saved value is never shown again.
+ */
+function LinearSigningSecret({
+  awaiting,
+  busy,
+  onSave,
+}: {
+  awaiting: boolean;
+  busy: boolean;
+  onSave?: (secret: string) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(awaiting);
+  const [value, setValue] = useState("");
+  useEffect(() => {
+    if (awaiting) setEditing(true);
+  }, [awaiting]);
+  const trimmed = value.trim();
+
+  if (!editing) {
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">The Linear signing secret is hidden.</p>
+        {onSave ? <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Replace secret</Button> : null}
+      </div>
+    );
+  }
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!onSave || trimmed.length < 16) return;
+        void onSave(trimmed).then((saved) => {
+          if (!saved) return;
+          setValue("");
+          setEditing(false);
+        });
+      }}
+    >
+      <Label htmlFor="linear-signing-secret">Linear signing secret</Label>
+      <div className="flex items-center gap-2">
+        <Input
+          id="linear-signing-secret"
+          type="password"
+          autoComplete="off"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          aria-describedby="linear-signing-secret-help"
+        />
+        <Button type="submit" size="sm" disabled={busy || !onSave || trimmed.length < 16}>Save secret</Button>
+      </div>
+      <p id="linear-signing-secret-help" className="text-xs text-muted-foreground">
+        Create the webhook in Linear first, then paste the signing secret Linear shows. Deliveries are rejected until it is saved.
+      </p>
+    </form>
   );
 }

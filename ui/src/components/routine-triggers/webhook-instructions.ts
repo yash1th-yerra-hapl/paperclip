@@ -1,7 +1,7 @@
-export type WebhookInstructionSender = "custom" | "github";
-export type WebhookInstructionSigningMode = "app_webhook" | "bearer" | "fireflies_hmac" | "hmac_sha256" | "none";
+export type WebhookInstructionSender = "custom" | "github" | "linear";
+export type WebhookInstructionSigningMode = "app_webhook" | "bearer" | "fireflies_hmac" | "hmac_sha256" | "linear_hmac" | "none";
 
-const SIGNING_MODES: readonly WebhookInstructionSigningMode[] = ["app_webhook", "bearer", "fireflies_hmac", "hmac_sha256", "none"];
+const SIGNING_MODES: readonly WebhookInstructionSigningMode[] = ["app_webhook", "bearer", "fireflies_hmac", "hmac_sha256", "linear_hmac", "none"];
 
 /** The instruction set for a saved webhook's signing mode; unknown modes read as the shared app flow. */
 export function webhookInstructionSigningMode(mode: string | null | undefined): WebhookInstructionSigningMode {
@@ -33,6 +33,14 @@ export function webhookAgentInstructions(
           "Select the events that should start this routine, enable the webhook, and save.",
           "To check the connection, open Recent Deliveries and redeliver an event.",
         ]
+      : sender === "linear" || signingMode === "linear_hmac"
+        ? [
+            "In Linear, open Settings → API → Webhooks and create a new webhook.",
+            "Use the webhook URL above, choose the team whose issues should start this routine, and select the Issues event.",
+            "Linear creates the signing secret. Copy it from the webhook page and paste it into the Linear signing secret field in Paperclip, then save.",
+            "Paperclip checks the Linear-Signature header and rejects deliveries whose webhookTimestamp is outside the replay window.",
+            "To check the connection, create or update an issue in the chosen team.",
+          ]
       : signingMode === "none"
         ? [
             "This webhook has no key. Its URL is the shared secret, so keep it private.",

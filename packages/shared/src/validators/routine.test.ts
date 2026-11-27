@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  rotateRoutineTriggerSecretSchema,
   routineRevisionSnapshotV1Schema,
   routineVariableSchema,
   updateRoutineSchema,
@@ -11,6 +12,15 @@ const triggerId = "33333333-3333-4333-8333-333333333333";
 const baseRevisionId = "44444444-4444-4444-8444-444444444444";
 
 describe("routine validators", () => {
+  it("accepts an optional signing secret supplied by the sending app", () => {
+    expect(rotateRoutineTriggerSecretSchema.parse({})).toEqual({});
+    expect(rotateRoutineTriggerSecretSchema.parse({ webhookSecret: "  lin_wh_0123456789abcdef  " }))
+      .toEqual({ webhookSecret: "lin_wh_0123456789abcdef" });
+    expect(() => rotateRoutineTriggerSecretSchema.parse({ webhookSecret: "short" })).toThrow();
+    expect(() => rotateRoutineTriggerSecretSchema.parse({ webhookSecret: "x".repeat(513) })).toThrow();
+    expect(() => rotateRoutineTriggerSecretSchema.parse({ unexpected: true })).toThrow();
+  });
+
   it("accepts non-UUID person IDs for responsibility, but rejects clearing it", () => {
     expect(updateRoutineSchema.parse({ responsibleUserId: "person-123" })).toEqual({ responsibleUserId: "person-123" });
     expect(updateRoutineSchema.safeParse({ responsibleUserId: null }).success).toBe(false);

@@ -62,6 +62,8 @@ export function webhookSecuredWords(signingMode: string | null | undefined): str
       return "Each call sends the secret as a bearer token: Authorization: Bearer <secret>.";
     case "none":
       return "Calls are not signed: the address itself is the secret.";
+    case "linear_hmac":
+      return "Calls are signed with the signing secret Linear created.";
     default:
       return "Calls are signed with the secret.";
   }

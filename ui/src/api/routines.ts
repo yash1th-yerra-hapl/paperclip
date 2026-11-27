@@ -61,8 +61,9 @@ export const routinesApi = {
   updateTrigger: (id: string, data: Record<string, unknown>) =>
     api.patch<RoutineTrigger>(`/routine-triggers/${id}`, data),
   deleteTrigger: (id: string) => api.delete<void>(`/routine-triggers/${id}`),
-  rotateTriggerSecret: (id: string) =>
-    api.post<RotateRoutineTriggerResponse>(`/routine-triggers/${id}/rotate-secret`, {}),
+  /** Omit `webhookSecret` to generate a new key; pass one to use a secret the sending app generated. */
+  rotateTriggerSecret: (id: string, data: { webhookSecret?: string } = {}) =>
+    api.post<RotateRoutineTriggerResponse>(`/routine-triggers/${id}/rotate-secret`, data),
   run: (id: string, data?: Record<string, unknown>) =>
     api.post<RoutineRun>(`/routines/${id}/run`, data ?? {}),
   activity: async (

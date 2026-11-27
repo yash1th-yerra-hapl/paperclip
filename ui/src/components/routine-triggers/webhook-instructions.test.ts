@@ -39,3 +39,12 @@ it("gives no key instructions for a webhook without a key", () => {
   expect(instructions).not.toContain("Store the key securely");
   expect(webhookInstructionSigningMode("something-new")).toBe("app_webhook");
 });
+
+it("tells Linear users to paste Linear's signing secret instead of a Paperclip key", () => {
+  const instructions = webhookAgentInstructions("linear", "Ticket intake", "https://paperclip.example/webhook", "", true, webhookInstructionSigningMode("linear_hmac"));
+  expect(instructions).toContain("Settings → API → Webhooks");
+  expect(instructions).toContain("Linear-Signature");
+  expect(instructions).toContain("Linear signing secret field");
+  expect(instructions).not.toContain("Secret key:");
+  expect(instructions).not.toContain("Authorization: Bearer");
+});
